@@ -11,7 +11,7 @@
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
-  appendAnswer, failureCodeOf, GuardStop, runConversation, takesToolImages, toolResultsForModel,
+  appendAnswer, failureCodeOf, finalAnswer, GuardStop, runConversation, takesToolImages, textOf, toolResultsForModel,
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
@@ -281,13 +281,19 @@ function showFailure(cause: unknown, run: QuestionRun, context: SendContext) {
 
 // Keeps the messages the run added, the answer that ended it last, in place of what it saved as it went. A session
 // may end an answer the visitor stopped with the text it had, in place of an error: that text, which no model reads,
-// is left out as for any stop.
+// is left out as for any stop. A session that returns the last answer in one piece streamed none of it, so the turn
+// shows its text before the conversation keeps it, which the next model reads (#1890); the core loop checked that
+// whole answer against the guard.
 function keepAnswer(run: QuestionRun, added: ChatMessage[]) {
   if (run.signal.aborted) {
     showStopped(run);
-  } else {
-    run.record.ended(added);
+    return;
   }
+  const last = finalAnswer(added);
+  if (last) {
+    run.turn.showFinalText(textOf(last.content));
+  }
+  run.record.ended(added);
 }
 
 // Writes how a run ended before its answer did: stopped by the visitor or by the next run, stopped by a guard, or

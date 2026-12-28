@@ -20,6 +20,9 @@ export interface TurnHooks extends Required<Pick<ConversationHooks, 'onText' | '
   withoutUnsettled: (turn: ChatTurn) => ChatTurn;
   // The same change, made once as the run ends: the words it takes back are gone from the turn.
   takeBackText: () => (turn: ChatTurn) => ChatTurn;
+  // The text of the answer the run ends on, which a session that answers in one piece never streamed: the turn shows
+  // it as streamed words when the step that wrote it streamed none, and otherwise already shows it.
+  showFinalText: (text: string) => void;
 }
 
 // Words the turn shows, streamed in one paragraph, and whether the first of them opened it.
@@ -63,6 +66,17 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
     unsettled = [];
   };
   const withoutUnsettled = (turn: ChatTurn): ChatTurn => withoutStreamed(turn, unsettled);
+  const onText = (delta: string) => {
+    const last = unsettled.at(-1);
+    if (newStep || !last) {
+      unsettled.push({ words: delta, opened: newStep });
+    } else {
+      last.words += delta;
+    }
+    const opensStep = newStep;
+    newStep = false;
+    updateTurn((turn) => ({ ...turn, answer: appendAnswer(turn.answer, delta, opensStep) }));
+  };
   return {
     callShown,
     settle,
@@ -71,16 +85,11 @@ export function lastTurnHooks(updateTurn: UpdateTurn, guard: ChatGuard): TurnHoo
       lastSettled = [];
     },
     withoutUnsettled,
-    onText: (delta) => {
-      const last = unsettled.at(-1);
-      if (newStep || !last) {
-        unsettled.push({ words: delta, opened: newStep });
-      } else {
-        last.words += delta;
+    onText,
+    showFinalText: (text) => {
+      if (newStep && text) {
+        onText(text);
       }
-      const opensStep = newStep;
-      newStep = false;
-      updateTurn((turn) => ({ ...turn, answer: appendAnswer(turn.answer, delta, opensStep) }));
     },
     onToolCall: (call) => {
       callShown();
