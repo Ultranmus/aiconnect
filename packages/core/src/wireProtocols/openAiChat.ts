@@ -333,7 +333,10 @@ function chunk(context: AnswerContext, model: string, delta: Record<string, unkn
 
 async function stream(answer: WalletAnswer, write: EventWriter, context: AnswerContext): Promise<void> {
   const answering = (await answer.started).model;
-  write.send(chunk(context, answering, { role: 'assistant', content: '' }));
+  // The first chunk comes before the answer shows whether it holds text or tool calls, so it carries no text: the AI
+  // SDK's chat provider opens a text part for any content that is not null, and `''` gave a step that only calls a
+  // tool an empty text part before the call (#1891). OpenAI opens a stream of tool calls with null content too.
+  write.send(chunk(context, answering, { role: 'assistant', content: null }));
   for await (const text of answer.texts()) {
     write.send(chunk(context, answering, { content: text }));
   }
