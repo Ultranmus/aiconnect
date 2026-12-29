@@ -1,5 +1,6 @@
-// The steps the Vercel AI SDK builds from the wallet's chat completions through AiConnect.fetch: a step that only calls
-// a tool holds the call and its result, with no empty text part before them, as on the other protocols (#1891).
+// The chat completions stream of AiConnect.fetch, read by a client written by hand and by the Vercel AI SDK: its first
+// chunk carries the role alone, and a step that only calls a tool holds the call and its result, with no empty text
+// part before them, as on the other protocols (#1891).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -34,4 +35,23 @@ test('a text answer on chat completions is one text part with the whole answer',
   const steps = await result.steps;
   assert.deepEqual(steps.map((step) => step.content.map((part) => part.type)), [['text']]);
   assert.equal(await result.text, 'Try Piranesi.');
+});
+
+// A client written by hand reads the chunks itself, and appends `delta.content` wherever the field is present.
+test('the first chunk carries the role alone, so a client that appends any content reads no null', async () => {
+  const wallet = scriptedWallet(textReply('Try Piranesi.'));
+  const messages = [{ role: 'user', content: 'A calm book?' }];
+  const response = await wallet.fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST', body: JSON.stringify({ model: 'gpt-anything', messages, stream: true }),
+  });
+  const deltas = (await response.text()).split('\n').filter((line) => line.startsWith('data: {'))
+    .map((line) => JSON.parse(line.slice('data: '.length)).choices[0]?.delta ?? {});
+  assert.deepEqual(deltas[0], { role: 'assistant' });
+  let text = '';
+  for (const delta of deltas) {
+    if ('content' in delta) {
+      text += delta.content;
+    }
+  }
+  assert.equal(text, 'Try Piranesi.');
 });
